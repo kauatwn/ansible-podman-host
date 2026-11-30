@@ -1,0 +1,8 @@
+---
+# Coleções externas do Ansible Galaxy necessárias no nó de controle para gerenciar recursos do host, containers e testes
+collections:
+  - name: ansible.posix # Fornece módulos para firewalld, authorized_key, sysctl e gerenciamento SELinux
+  - name: community.general # Coleção da comunidade com utilitários gerais e módulos de administração Linux
+  - name: containers.podman # Fornece módulos nativos para construir imagens e gerenciar recursos do Podman rootless
+  - name: community.docker # Fornece módulos Docker utilizados pelo ciclo de vida do Molecule (create/destroy)
+roles: [] # Nenhuma role externa necessária; todas as roles (security, podman, containers) são locais
