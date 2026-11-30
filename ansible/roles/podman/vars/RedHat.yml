@@ -1,0 +1,7 @@
+---
+# Variáveis específicas da família RedHat (Fedora / RHEL)
+
+# Pacotes necessários para execução de containers rootless e mapeamento de subuids/subgids
+podman_packages:
+  - podman # Engine de containers OCI daemonless e gerador de units Quadlet para o systemd
+  - shadow-utils # Fornece newuidmap e newgidmap para namespaces de usuário rootless
