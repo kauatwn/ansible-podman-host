@@ -1,0 +1,132 @@
+---
+# Fase 'verify': Audita declarativamente os serviços de sistema, Quadlets rootless, hardening e proxy HTTP
+- name: Verify provisioned services, rootless Quadlets, security hardening, and HTTP proxy
+  hosts: web
+  become: true
+  # Coleta apenas os facts mínimos de distribuição para identificar o nome da unit SSH (sshd vs ssh)
+  gather_facts: true
+  gather_subset:
+    - "!all"
+    - "!min"
+    - distribution
+
+  # Carrega os valores padrão das roles para evitar duplicação de constantes nas asserções
+  vars_files:
+    - ../../roles/podman/defaults/main.yml
+    - ../../roles/containers/defaults/main.yml
+
+  tasks:
+    # Coleta fatos e estados dos serviços de sistema gerenciados pelo systemd no container
+    - name: Gather system-level systemd service facts
+      ansible.builtin.service_facts:
+
+    # Valida defensivamente se os serviços base do host (SSH e firewalld) estão ativos e habilitados no boot
+    - name: Assert SSH and firewalld system services are running and enabled
+      ansible.builtin.assert:
+        that:
+          - (item ~ '.service') in ansible_facts.services # Garante que a unit foi registrada no systemd
+          - ansible_facts.services[item ~ '.service'].state == 'running' # Serviço em execução
+          - ansible_facts.services[item ~ '.service'].status == 'enabled' # Habilitado para iniciar no boot
+        fail_msg: "System service {{ item }} is missing, not running, or not enabled on boot"
+      loop:
+        - "{{ 'sshd' if ansible_facts['os_family'] == 'RedHat' else 'ssh' }}" # Nome do daemon SSH varia por família de SO
+        - firewalld # Daemon de gerenciamento de firewall
+
+    # Lê o arquivo drop-in de configuração do daemon SSH para auditar o hardening
+    - name: Read SSH hardening drop-in file
+      ansible.builtin.slurp:
+        src: /etc/ssh/sshd_config.d/00-hardening.conf
+      register: ssh_hardening_file
+
+    # Garante que o login direto de root e a autenticação por senha estão desativados
+    - name: Assert root login and password authentication are disabled
+      ansible.builtin.assert:
+        that:
+          - "'PermitRootLogin no' in (ssh_hardening_file.content | b64decode)" # Root login bloqueado
+          - "'PasswordAuthentication no' in (ssh_hardening_file.content | b64decode)" # Apenas chaves SSH permitidas
+        fail_msg: "SSH hardening directives were not properly applied"
+
+    # Audita o parâmetro sysctl que libera portas privilegiadas (80+) para usuários rootless
+    - name: Check unprivileged port start sysctl parameter
+      ansible.builtin.command:
+        cmd: sysctl -n net.ipv4.ip_unprivileged_port_start
+      register: sysctl_port_start
+      changed_when: false
+
+    # Verifica se o arquivo de estado do lingering existe para o usuário rootless
+    - name: Check systemd linger state file for rootless user
+      ansible.builtin.stat:
+        path: "/var/lib/systemd/linger/{{ podman_user }}"
+      register: linger_state_file
+
+    # Garante que o kernel permite bind na porta 80 sem root e que o linger está persistido
+    - name: Assert rootless port binding and systemd lingering are configured
+      ansible.builtin.assert:
+        that:
+          - (sysctl_port_start.stdout | trim | int) <= (containers_proxy_listen_port | int)
+          - linger_state_file.stat.exists
+        fail_msg: "Rootless port binding (80+) or systemd lingering is not properly configured"
+
+    # Consulta o UID numérico do containers_user para acessar sua sessão systemd --user
+    - name: Retrieve UID of rootless container user
+      ansible.builtin.getent:
+        database: passwd
+        key: "{{ containers_user }}"
+
+    - name: Set verify_containers_user_uid fact
+      ansible.builtin.set_fact:
+        verify_containers_user_uid: "{{ ansible_facts.getent_passwd[containers_user][1] }}"
+
+    # Audita os serviços transientes gerados pelos Podman Quadlets na instância systemd --user
+    - name: Check active status of rootless Quadlet systemd user services
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        state: started
+        scope: user
+      become: true
+      become_user: "{{ containers_user }}"
+      environment:
+        XDG_RUNTIME_DIR: "/run/user/{{ verify_containers_user_uid }}"
+        DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ verify_containers_user_uid }}/bus"
+      check_mode: true # Não altera o estado, apenas coleta informações de status
+      register: quadlet_user_services
+      loop:
+        - "{{ containers_app_name }}.service" # Unit gerada por api.container
+        - caddy.service # Unit gerada por caddy.container
+
+    # Garante que ambos os containers Quadlet estejam ativos na sessão do usuário isolado
+    - name: Assert both API and Caddy Quadlet services are active
+      ansible.builtin.assert:
+        that:
+          - not item.changed
+          - item.status.ActiveState == 'active'
+        fail_msg: "Rootless Quadlet service {{ item.item }} is not active or not generated by Podman"
+      loop: "{{ quadlet_user_services.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    # Valida o isolamento de rede: a porta interna da API (8080) não deve estar exposta diretamente no host
+    - name: Ensure internal API port is not exposed directly on the host
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: "{{ containers_app_port }}"
+        state: stopped # Falha caso a porta 8080 esteja escutando fora da rede privada do Podman
+        timeout: 2
+
+    # Testa o fluxo completo de ponta a ponta: requisição HTTP na porta 80 encaminhada pelo Caddy para a API
+    - name: Request HTTP endpoint through Caddy reverse proxy
+      ansible.builtin.uri:
+        url: "http://localhost:{{ containers_proxy_listen_port }}/" # Porta 80 do Caddy
+        return_content: true
+        status_code: 200 # Espera código HTTP 200 OK
+      register: http_response
+      retries: 5 # Aguarda brevemente caso o Caddy esteja finalizando a inicialização
+      delay: 2
+      until: http_response.status == 200
+
+    # Valida o payload JSON retornado pela aplicação Go via proxy reverso
+    - name: Assert API returns expected JSON payload
+      ansible.builtin.assert:
+        that:
+          - http_response.json.message == "Hello, World!" # Mensagem padrão da API Go
+        fail_msg: "Unexpected HTTP response payload from API"
