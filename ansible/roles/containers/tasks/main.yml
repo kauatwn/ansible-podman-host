@@ -1,0 +1,117 @@
+---
+# Consulta o banco passwd do sistema para descobrir o UID numérico atribuído ao containers_user
+- name: Retrieve UID of rootless container user
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ containers_user }}"
+
+# Armazena o UID numérico em um fact para compor o caminho XDG_RUNTIME_DIR (/run/user/<UID>)
+- name: Set containers_user_uid fact
+  ansible.builtin.set_fact:
+    containers_user_uid: "{{ ansible_facts.getent_passwd[containers_user][1] }}"
+
+# Garante que a instância systemd --user do containers_user esteja inicializada antes de gerenciar units de usuário
+- name: Ensure systemd user instance is active
+  ansible.builtin.systemd:
+    name: "user@{{ containers_user_uid }}.service"
+    state: started
+
+# Cria os diretórios de build, configuração do Caddy e units Quadlet dentro do /home do containers_user
+- name: Ensure rootless directories exist
+  ansible.builtin.file:
+    path: "/home/{{ containers_user }}/{{ item }}"
+    state: directory
+    owner: "{{ containers_user }}"
+    group: "{{ containers_user }}"
+    mode: "0755"
+  loop:
+    - build # Contexto de build para construção local da imagem OCI
+    - caddy # Diretório que hospeda o Caddyfile montado no container
+    - .config/containers/systemd # Diretório padrão lido pelo gerador systemd do Podman Quadlet
+
+# Copia os arquivos obrigatórios do projeto Go para o diretório de build do containers_user
+- name: Copy required Go source files and Containerfile to build directory
+  ansible.builtin.copy:
+    src: "{{ containers_repo_root }}/{{ item }}"
+    dest: "/home/{{ containers_user }}/build/"
+    owner: "{{ containers_user }}"
+    group: "{{ containers_user }}"
+    mode: preserve
+  loop:
+    - Containerfile
+    - go.mod
+    - cmd
+
+# Copia arquivos/diretórios opcionais (go.sum e internal/) caso existam no repositório local
+- name: Copy optional Go files and directories if present
+  ansible.builtin.copy:
+    src: "{{ containers_repo_root }}/{{ item }}"
+    dest: "/home/{{ containers_user }}/build/"
+    owner: "{{ containers_user }}"
+    group: "{{ containers_user }}"
+    mode: preserve
+  loop:
+    - go.sum
+    - internal
+  when: (containers_repo_root ~ '/' ~ item) is exists
+
+# Constrói a imagem OCI da API Go localmente usando o Podman em modo rootless
+- name: Build Go API OCI image with rootless Podman
+  containers.podman.podman_image:
+    name: "{{ containers_api_image.split(':')[0] }}"
+    tag: "{{ containers_api_image.split(':')[1] | default('latest') }}"
+    path: "/home/{{ containers_user }}/build"
+    force: "{{ containers_force_rebuild }}" # Mantém changed=0 em execuções repetidas salvo quando solicitado rebuild
+    build:
+      file: Containerfile
+      format: oci
+    state: present
+  become: true
+  become_user: "{{ containers_user }}"
+  notify: Restart API container
+
+# Renderiza o arquivo de configuração do Caddy com o upstream apontando para o container da API
+- name: Deploy Caddyfile configuration
+  ansible.builtin.template:
+    src: Caddyfile.j2
+    dest: "/home/{{ containers_user }}/caddy/Caddyfile"
+    owner: "{{ containers_user }}"
+    group: "{{ containers_user }}"
+    mode: "0644"
+  notify: Restart Caddy container
+
+# Implanta os arquivos declarativos Quadlet (.network, .volume e .container) no diretório de units do usuário
+- name: Deploy Podman Quadlet unit files
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/home/{{ containers_user }}/.config/containers/systemd/{{ item }}"
+    owner: "{{ containers_user }}"
+    group: "{{ containers_user }}"
+    mode: "0644"
+  loop:
+    - app.network
+    - caddy-data.volume
+    - caddy-config.volume
+    - "{{ containers_app_name }}.container"
+    - caddy.container
+  notify: Reload user systemd
+
+# Executa imediatamente o daemon-reload do usuário caso algum Quadlet tenha sido criado ou alterado
+- name: Flush handlers to generate systemd services from Quadlets
+  ansible.builtin.meta: flush_handlers
+
+# Garante que os serviços gerados pelos Quadlets estejam em execução
+# Nota: Units geradas por Quadlets são transientes e ativadas via WantedBy=default.target (não usam enabled: true)
+- name: Ensure Quadlet container services are running
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    state: started
+    scope: user
+  become: true
+  become_user: "{{ containers_user }}"
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ containers_user_uid }}"
+    DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ containers_user_uid }}/bus"
+  loop:
+    - "{{ containers_app_name }}.service"
+    - caddy.service

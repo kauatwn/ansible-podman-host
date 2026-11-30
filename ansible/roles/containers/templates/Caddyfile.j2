@@ -1,0 +1,6 @@
+# Configuração do Caddy como servidor web e reverse proxy em container rootless
+# Escuta na porta HTTP definida e encaminha o tráfego externo para o container da API via DNS interno do Podman
+:{{ containers_proxy_listen_port }} {
+    # O hostname '{{ containers_app_name }}' é resolvido automaticamente pelo aardvark-dns dentro da rede app.network
+    reverse_proxy {{ containers_app_name }}:{{ containers_app_port }}
+}

@@ -1,0 +1,23 @@
+[Unit]
+# Metadados e dependências do serviço gerado pelo Quadlet para a API Go
+Description=Go REST API (Rootless Podman Quadlet)
+After=network-online.target
+
+[Container]
+# Imagem OCI construída localmente a partir do Containerfile
+Image={{ containers_api_image }}
+# Nome do container e hostname utilizado pelo Caddy na rede privada (http://{{ containers_app_name }}:{{ containers_app_port }})
+ContainerName={{ containers_app_name }}
+# Conecta apenas na rede privada app.network sem publicar portas diretamente no host
+Network=app.network
+# Informa a porta HTTP esperada pela aplicação Go via variável de ambiente
+Environment=PORT={{ containers_app_port }}
+
+[Service]
+# Reinicia o container automaticamente caso o processo encerre com falha
+Restart=always
+RestartSec=5
+
+[Install]
+# Inicia automaticamente quando a sessão systemd --user do containers_user é ativada (boot via linger)
+WantedBy=default.target

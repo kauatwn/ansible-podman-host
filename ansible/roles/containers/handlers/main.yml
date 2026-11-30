@@ -1,0 +1,36 @@
+---
+# Handlers acionados por alterações nos arquivos Quadlet ou na configuração do Caddy
+- name: Reload user systemd
+  # Recarrega o daemon systemd --user para que o gerador do Podman converta os Quadlets em units .service
+  ansible.builtin.systemd:
+    daemon_reload: true
+    scope: user
+  become: true
+  become_user: "{{ containers_user }}"
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ containers_user_uid }}"
+    DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ containers_user_uid }}/bus"
+
+- name: Restart API container
+  # Reinicia o serviço da API caso uma nova imagem OCI seja construída
+  ansible.builtin.systemd:
+    name: "{{ containers_app_name }}.service"
+    state: restarted
+    scope: user
+  become: true
+  become_user: "{{ containers_user }}"
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ containers_user_uid }}"
+    DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ containers_user_uid }}/bus"
+
+- name: Restart Caddy container
+  # Reinicia o serviço do Caddy caso o Caddyfile seja alterado
+  ansible.builtin.systemd:
+    name: caddy.service
+    state: restarted
+    scope: user
+  become: true
+  become_user: "{{ containers_user }}"
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ containers_user_uid }}"
+    DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ containers_user_uid }}/bus"

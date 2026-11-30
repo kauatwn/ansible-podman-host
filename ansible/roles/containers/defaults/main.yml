@@ -1,0 +1,26 @@
+---
+# Valores padrão das variáveis da role containers (podem ser sobrescritas no playbook ou inventário)
+
+# Usuário não privilegiado proprietário dos containers rootless e dos arquivos Quadlet
+containers_user: appuser
+
+# Nome identificador do container da aplicação Go e da unit systemd gerada
+containers_app_name: api
+
+# Porta TCP interna em que o servidor HTTP da aplicação Go escuta dentro da rede Podman
+containers_app_port: 8080
+
+# Tag da imagem OCI construída localmente a partir do Containerfile
+containers_api_image: localhost/go-api:latest
+
+# Imagem oficial minimalista do Caddy utilizada como proxy reverso
+containers_caddy_image: docker.io/library/caddy:2.11.9-alpine
+
+# Porta TCP pública exposta pelo container do Caddy no host
+containers_proxy_listen_port: 80
+
+# Força a reconstrução da imagem Go mesmo se a tag já existir localmente (útil ao atualizar o código Go)
+containers_force_rebuild: false
+
+# Resolve dinamicamente a raiz do repositório tanto no playbook direto (2 níveis) quanto no Molecule (3 níveis)
+containers_repo_root: "{{ (playbook_dir ~ '/../..') if (playbook_dir ~ '/../../Containerfile') is file else (playbook_dir ~ '/../../..') }}"

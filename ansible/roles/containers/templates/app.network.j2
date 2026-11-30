@@ -1,0 +1,7 @@
+[Unit]
+# Rede privada gerenciada pelo Podman com resolução DNS interna entre containers (aardvark-dns)
+Description=Internal Podman network for Go API and Caddy
+
+[Network]
+# Nome da bridge rootless criada no host
+NetworkName=app-net
