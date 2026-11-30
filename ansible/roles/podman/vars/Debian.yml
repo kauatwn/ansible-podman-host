@@ -1,0 +1,9 @@
+---
+# Variáveis específicas da família Debian (Debian / Ubuntu)
+
+# Pacotes necessários para execução de containers rootless e gerenciamento de sessão systemd --user
+podman_packages:
+  - podman # Engine de containers OCI daemonless e gerador de units Quadlet para o systemd
+  - uidmap # Fornece newuidmap e newgidmap para mapeamento de subuids/subgids rootless
+  - dbus-user-session # Habilita o barramento D-Bus de usuário necessário para o systemd --user funcionar
+  - slirp4netns # Stack de rede em user-space para containers rootless em ambientes Debian

@@ -1,0 +1,8 @@
+---
+# Valores padrão das variáveis agnósticas da role podman (podem ser sobrescritas no playbook ou inventário)
+
+# Usuário comum não privilegiado dedicado a executar os containers rootless e Quadlets
+podman_user: appuser
+
+# Menor porta TCP que usuários sem privilégios podem abrir no host (permite que o Caddy rootless escute na porta 80)
+podman_unprivileged_port_start: "80"

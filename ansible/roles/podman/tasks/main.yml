@@ -1,0 +1,42 @@
+---
+# Carrega as variáveis específicas da família do sistema operacional (RedHat.yml ou Debian.yml)
+- name: Load OS-family specific variables
+  ansible.builtin.include_vars: "{{ ansible_facts['os_family'] }}.yml"
+
+# Atualiza o cache do APT em sistemas Debian/Ubuntu antes de usar o módulo genérico package
+- name: Update APT package cache on Debian-based systems
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600 # Evita atualizações redundantes dentro de 1 hora (preserva idempotência)
+  when: ansible_facts['os_family'] == 'Debian'
+
+# Instala o Podman e as dependências de user-namespace necessárias para execução rootless
+- name: Install Podman and rootless runtime dependencies
+  ansible.builtin.package:
+    name: "{{ podman_packages }}"
+    state: present
+
+# Permite que processos não-root (como o container rootless do Caddy) escutem diretamente na porta 80
+- name: Allow unprivileged users to bind privileged ports (80+)
+  ansible.posix.sysctl:
+    name: net.ipv4.ip_unprivileged_port_start
+    value: "{{ podman_unprivileged_port_start }}"
+    sysctl_set: true # Aplica o parâmetro imediatamente no kernel em execução
+    state: present
+    reload: true # Persiste a configuração em /etc/sysctl.d para sobreviver a reboots
+
+# Cria um usuário regular dedicado (system: false garante alocação automática de /etc/subuid e /etc/subgid)
+# O diretório /home é obrigatório para armazenar imagens locais e units Quadlet em ~/.config/containers/systemd
+- name: Create dedicated unprivileged user for rootless containers
+  ansible.builtin.user:
+    name: "{{ podman_user }}"
+    system: false # Deve ser conta regular para o Linux alocar faixas de subuid/subgid para o Podman
+    shell: /bin/bash # Shell padrão necessário para sessões de usuário gerenciadas pelo systemd
+    create_home: true # Cria /home/{{ podman_user }} para armazenamento de containers e Quadlets
+    state: present
+
+# Habilita o lingering para que a instância systemd --user do podman_user inicie no boot e permaneça ativa sem login SSH
+- name: Enable systemd lingering for rootless container user
+  ansible.builtin.command:
+    cmd: "loginctl enable-linger {{ podman_user }}"
+    creates: "/var/lib/systemd/linger/{{ podman_user }}" # Garante idempotência verificando o arquivo de estado do logind
