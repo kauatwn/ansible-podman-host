@@ -1,0 +1,30 @@
+[Unit]
+# Metadados e ordem de inicialização do proxy reverso Caddy
+Description=Caddy Reverse Proxy (Rootless Podman Quadlet)
+After=network-online.target {{ containers_app_name }}.service
+# Garante que o container da API esteja ativo antes de expor o proxy reverso
+Requires={{ containers_app_name }}.service
+
+[Container]
+# Imagem oficial minimalista do Caddy
+Image={{ containers_caddy_image }}
+# Nome do container no runtime rootless
+ContainerName=caddy
+# Conecta na mesma rede privada da API Go para comunicação via DNS interno
+Network=app.network
+# Publica a porta 80 diretamente no host (autorizado via sysctl net.ipv4.ip_unprivileged_port_start=80)
+PublishPort={{ containers_proxy_listen_port }}:80
+# Monta o Caddyfile em modo somente leitura (:ro) e aplica o rótulo SELinux privado (:Z) para leitura pelo container
+Volume=%h/caddy/Caddyfile:/etc/caddy/Caddyfile:ro,Z
+# Monta os volumes nomeados gerenciados pelos Quadlets .volume
+Volume=caddy-data.volume:/data
+Volume=caddy-config.volume:/config
+
+[Service]
+# Reinicia o container automaticamente caso ocorra qualquer interrupção
+Restart=always
+RestartSec=5
+
+[Install]
+# Inicia automaticamente junto com a sessão systemd --user
+WantedBy=default.target
