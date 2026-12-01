@@ -62,7 +62,7 @@ As medidas de segurança aplicadas no host e nos containers são resumidas na ta
 
 ### 3. Testes Automatizados (Molecule & CI)
 
-O cenário `ansible/molecule/default/` usa o driver `delegated` com `community.docker` para testar **Fedora 44** (`Dockerfile`) e **Debian 13** (`Dockerfile.debian`) em paralelo.
+O cenário `ansible/molecule/default/` adota o formato **Ansible-native** (executando `ansible-playbook` diretamente contra um inventário isolado com o conector `community.docker.docker`) para testar **Fedora 44** (`Dockerfile`) e **Debian 13** (`Dockerfile.debian`) em paralelo.
 
 Os containers iniciam `/usr/sbin/init` (`systemd` como PID 1) com usuário `ansible` (`sudo` sem senha) para validar escalada de privilégios (`become: true`), serviços ativos, *hardening* SSH e requisição E2E `GET http://localhost/`.
 
@@ -92,9 +92,13 @@ Os containers iniciam `/usr/sbin/init` (`systemd` como PID 1) com usuário `ansi
 │   │   └── containers/             # Build OCI rootless, Caddyfile e units Quadlet (.container/.network/.volume)
 │   └── molecule/
 │       └── default/
+│           ├── inventory/
+│           │   ├── hosts.yml       # Inventário nativo das instâncias efêmeras (fedora-test, debian-test)
+│           │   └── group_vars/
+│           │       └── web.yml     # Conector community.docker.docker, ansible_user e containers_repo_root
 │           ├── Dockerfile          # Imagem de teste Fedora 44 com systemd (PID 1) e setuid rootless
 │           ├── Dockerfile.debian   # Imagem de teste Debian 13 com systemd (PID 1) e fuse-overlayfs
-│           ├── molecule.yml        # Matriz multi-distro e sequência de 11 etapas
+│           ├── molecule.yml        # Configuração Ansible-native e sequência de 11 etapas
 │           ├── create.yml          # Build das imagens e subida dos containers com cgroups v2
 │           ├── prepare.yml         # Geração de chave SSH efêmera, boot do systemd e mount rshared
 │           ├── converge.yml        # Executa playbooks/site.yml nos containers de teste
