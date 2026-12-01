@@ -1,0 +1,10 @@
+---
+# Variáveis de grupo aplicadas a todas as instâncias de teste pertencentes ao grupo [web]
+
+# Força o conector Docker como usuário não-privilegiado em todas as instâncias para validar become: true sem SSH
+ansible_connection: community.docker.docker
+ansible_user: ansible
+
+# Caminho absoluto da raiz do repositório contendo o Containerfile e o código-fonte Go
+# Utiliza lookup('env') porque o Ansible lê group_vars diretamente, sem pré-processamento de variáveis do Molecule
+containers_repo_root: "{{ lookup('env', 'MOLECULE_PROJECT_DIRECTORY') }}/.."
