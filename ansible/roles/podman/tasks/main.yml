@@ -16,6 +16,13 @@
     name: "{{ podman_packages }}"
     state: present
 
+# Garante que o barramento D-Bus do sistema esteja ativo em instalações Debian minimalistas antes do loginctl
+- name: Ensure D-Bus system service is running on Debian-based systems
+  ansible.builtin.systemd:
+    name: dbus
+    state: started
+  when: ansible_facts['os_family'] == 'Debian'
+
 # Permite que processos não-root (como o container rootless do Caddy) escutem diretamente na porta 80
 - name: Allow unprivileged users to bind privileged ports (80+)
   ansible.posix.sysctl:

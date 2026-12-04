@@ -5,5 +5,6 @@
 podman_packages:
   - podman # Engine de containers OCI daemonless e gerador de units Quadlet para o systemd
   - uidmap # Fornece newuidmap e newgidmap para mapeamento de subuids/subgids rootless
+  - dbus # Barramento de mensagens do sistema requerido pelo systemd-logind (loginctl enable-linger)
   - dbus-user-session # Habilita o barramento D-Bus de usuário necessário para o systemd --user funcionar
   - slirp4netns # Stack de rede em user-space para containers rootless em ambientes Debian
