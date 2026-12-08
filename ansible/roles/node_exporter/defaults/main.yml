@@ -1,0 +1,16 @@
+---
+# Valores padrão das variáveis da role node_exporter (podem ser sobrescritas no playbook ou inventário)
+
+# Versão do binário oficial do Prometheus Node Exporter baixado das releases do GitHub
+node_exporter_version: "1.13.1"
+
+# Usuário de sistema sem privilégios dedicado à execução do daemon node_exporter
+node_exporter_user: node_exporter
+
+# Porta TCP padrão em que o Node Exporter expõe as métricas do host no endpoint /metrics
+node_exporter_port: 9100
+
+# Mapeamento entre a arquitetura reportada pelo Ansible (uname -m) e o sufixo dos artefatos do GitHub
+node_exporter_arch_map:
+  x86_64: amd64 # Servidores x86 64 bits
+  aarch64: arm64 # Servidores ARM 64 bits (ex: Apple Silicon / Graviton)
