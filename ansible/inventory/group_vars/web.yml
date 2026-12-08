@@ -6,3 +6,6 @@
 security_allowed_firewall_services:
   - ssh # Porta 22: Acesso administrativo remoto criptografado
   - http # Porta 80: Tráfego web público direcionado ao proxy reverso Caddy
+
+# Imagem OCI Distroless da API Go publicada pelo pipeline de CI no GitHub Container Registry (GHCR)
+containers_api_image: ghcr.io/kauatwn/ansible-podman-host:latest
