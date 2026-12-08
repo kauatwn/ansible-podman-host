@@ -8,3 +8,7 @@
 # 2. Provisiona a stack da aplicação web (API Go + Caddy) e o Node Exporter nos hosts [web]
 - name: Import web application stack playbook
   ansible.builtin.import_playbook: web.yml
+
+# 3. Provisiona a stack de monitoramento (Prometheus + Grafana) e os serviços transientes gerados pelos Quadlets nos hosts [monitoring]
+- name: Import monitoring stack playbook
+  ansible.builtin.import_playbook: monitoring.yml
