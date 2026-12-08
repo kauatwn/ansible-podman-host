@@ -1,57 +1,10 @@
 ---
-# Playbook principal que orquestra o provisionamento multi-host (baseline de segurança/Podman e stack web)
+# Playbook mestre que orquestra toda a topologia multi-host importando os playbooks por camada funcional
 
-# Play 1: Baseline de segurança e runtime Podman rootless aplicado a todas as VMs ([web] e [monitoring])
-- name: Provision base security and rootless Podman runtime
-  hosts: all # Aplica a preparação base e o hardening em todos os hosts do inventário
-  become: true # Executa todas as tarefas com privilégios de superusuário (sudo / root)
-  # Desativa a coleta inicial de facts pois sistemas operacionais minimalistas podem não ter Python instalado
-  gather_facts: false
+# 1. Prepara o Python 3, hardening SSH/firewall e runtime Podman rootless em todas as VMs
+- name: Import common baseline playbook
+  ansible.builtin.import_playbook: common.yml
 
-  pre_tasks:
-    # Executa comandos shell puros via SSH (módulo raw não requer Python no host remoto) para garantir a presença do Python 3
-    # Detecta dnf (Fedora/RHEL) ou apt-get (Debian/Ubuntu) pois ansible_facts ainda não foi coletado nesta etapa
-    - name: Bootstrap Python 3 on minimal VM
-      ansible.builtin.raw: |
-        # Encerra imediatamente se o Python 3 já estiver disponível no host
-        if command -v python3 >/dev/null 2>&1; then
-          echo BOOTSTRAP_PYTHON_PRESENT
-          exit 0
-        fi
-
-        # Família RedHat (Fedora / RHEL)
-        if command -v dnf >/dev/null 2>&1; then
-          dnf install -y python3 python3-libdnf5 || dnf install -y python3 || exit 1
-          echo BOOTSTRAP_PYTHON_INSTALLED
-          exit 0
-        fi
-
-        # Família Debian (Debian / Ubuntu)
-        if command -v apt-get >/dev/null 2>&1; then
-          apt-get update && apt-get install -y python3 || exit 1
-          echo BOOTSTRAP_PYTHON_INSTALLED
-          exit 0
-        fi
-
-        # Falha explícita caso nenhum gerenciador suportado seja encontrado
-        echo "Unsupported package manager: neither dnf nor apt-get found" >&2
-        exit 1
-      register: python_bootstrap # Armazena o stdout para avaliar se houve alteração no host
-      changed_when: "'BOOTSTRAP_PYTHON_INSTALLED' in python_bootstrap.stdout" # Idempotência: marca como changed apenas na primeira instalação
-
-    # Coleta facts do host (SO, interfaces de rede, SELinux) agora que o interpretador Python está disponível
-    - name: Gather system facts after Python bootstrap
-      ansible.builtin.setup:
-
-  # Execução sequencial das roles comuns para endurecimento e preparação do runtime rootless
-  roles:
-    - role: security # 1. Hardening do SSH, criação de usuário administrativo e regras base de firewall
-    - role: podman # 2. Instalação do Podman, criação do usuário rootless, linger e liberação de porta privilegiada (80)
-
-# Play 2: Stack da aplicação web (API Go + Caddy) e exportação de métricas do sistema operacional ([web])
-- name: Provision web application stack and Node Exporter
-  hosts: web # Aplica o deploy da aplicação e coleta de métricas apenas aos servidores do grupo [web]
-  become: true # Necessário para gerenciar units via linger e aplicar regras de firewall do Node Exporter
-  roles:
-    - role: containers # 1. Build local da imagem Go, configuração do Caddy e deploy dos Podman Quadlets
-    - role: node_exporter # 2. Instalação do binário Node Exporter e liberação da porta 9100 restrita ao IP de [monitoring]
+# 2. Provisiona a stack da aplicação web (API Go + Caddy) e o Node Exporter nos hosts [web]
+- name: Import web application stack playbook
+  ansible.builtin.import_playbook: web.yml
