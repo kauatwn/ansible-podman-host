@@ -1,0 +1,62 @@
+---
+# Auditoria da camada base: hardening SSH, daemons de sistema e runtime Podman rootless em todas as VMs
+- name: Verify base security hardening and rootless Podman prerequisites across all hosts
+  hosts: all
+  become: true
+  # Coleta os facts completos de distribuição e rede (incluindo default_ipv4 para validar o firewall)
+  gather_facts: true
+
+  # Carrega os valores padrão das roles para evitar duplicação de constantes nas asserções
+  vars_files:
+    - ../../roles/podman/defaults/main.yml
+    - ../../roles/containers/defaults/main.yml
+
+  tasks:
+    # Coleta fatos e estados dos serviços de sistema gerenciados pelo systemd no container
+    - name: Gather system-level systemd service facts
+      ansible.builtin.service_facts:
+
+    # Valida defensivamente se os daemons base do host estão em execução e habilitados no boot
+    - name: Assert base system daemons are running and enabled
+      ansible.builtin.assert:
+        that:
+          - (item ~ '.service') in ansible_facts.services # Garante que a unit foi registrada no systemd
+          - ansible_facts.services[item ~ '.service'].state == 'running' # Daemon em execução contínua
+          - ansible_facts.services[item ~ '.service'].status == 'enabled' # Habilitado para iniciar no boot
+        fail_msg: "System daemon {{ item }} is missing, not running, or not enabled on boot"
+      loop: "{{ ['sshd', 'firewalld'] if ansible_facts['os_family'] == 'RedHat' else ['ssh'] }}"
+
+    # Lê o arquivo drop-in de configuração do daemon SSH para auditar o hardening
+    - name: Read SSH hardening drop-in file
+      ansible.builtin.slurp:
+        src: /etc/ssh/sshd_config.d/00-hardening.conf
+      register: ssh_hardening_file
+
+    # Garante que o login direto de root e a autenticação por senha estão desativados
+    - name: Assert root login and password authentication are disabled
+      ansible.builtin.assert:
+        that:
+          - "'PermitRootLogin no' in (ssh_hardening_file.content | b64decode)" # Root login bloqueado
+          - "'PasswordAuthentication no' in (ssh_hardening_file.content | b64decode)" # Apenas chaves SSH permitidas
+        fail_msg: "SSH hardening directives were not properly applied"
+
+    # Audita o parâmetro sysctl que libera portas privilegiadas (80+) para usuários rootless
+    - name: Check unprivileged port start sysctl parameter
+      ansible.builtin.command:
+        cmd: sysctl -n net.ipv4.ip_unprivileged_port_start
+      register: sysctl_port_start
+      changed_when: false
+
+    # Verifica se o arquivo de estado do lingering existe para o usuário rootless
+    - name: Check systemd linger state file for rootless user
+      ansible.builtin.stat:
+        path: "/var/lib/systemd/linger/{{ podman_user }}"
+      register: linger_state_file
+
+    # Garante que o kernel permite bind na porta 80 sem root e que o linger está persistido
+    - name: Assert rootless port binding and systemd lingering are configured
+      ansible.builtin.assert:
+        that:
+          - (sysctl_port_start.stdout | trim | int) <= (containers_proxy_listen_port | int)
+          - linger_state_file.stat.exists
+        fail_msg: "Rootless port binding (80+) or systemd lingering is not properly configured"
