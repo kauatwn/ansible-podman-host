@@ -1,0 +1,7 @@
+---
+# Variáveis de grupo aplicadas exclusivamente às VMs do grupo [monitoring]
+
+# Restringe os serviços públicos do baseline de segurança apenas ao acesso administrativo SSH
+# A porta TCP 3000 da interface web do Grafana é liberada posteriormente pela role 'monitoring'
+security_allowed_firewall_services:
+  - ssh # Porta 22: Acesso administrativo remoto criptografado

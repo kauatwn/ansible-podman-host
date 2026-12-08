@@ -1,0 +1,20 @@
+---
+# Variáveis globais aplicadas a todas as VMs e grupos do inventário ([web] e [monitoring])
+# Sobrescrevem os valores em defaults/main.yml das roles e podem ser especializadas por grupo ou host
+
+# Usuários base compartilhados entre todas as roles e VMs
+security_admin_user: sysadmin # Usuário administrativo com privilégios sudo e chave SSH
+podman_user: appuser # Usuário não privilegiado criado na role podman para containers rootless
+
+# Vincula o usuário dos Quadlets ao mesmo usuário rootless criado na role podman
+containers_user: "{{ podman_user }}" # Proprietário dos Quadlets da aplicação na role containers
+monitoring_user: "{{ podman_user }}" # Proprietário dos Quadlets de observabilidade na role monitoring
+
+# Parâmetros da aplicação Go e proxy reverso
+containers_app_name: api # Nome identificador do container da aplicação Go e da unit Quadlet
+containers_app_port: 8080 # Porta TCP interna em que o servidor HTTP da aplicação escuta dentro da rede Podman
+containers_api_image: localhost/go-api:latest # Tag da imagem OCI construída localmente a partir do Containerfile
+containers_caddy_image: docker.io/library/caddy:2.11.9-alpine # Imagem oficial leve do Caddy para proxy reverso
+
+# Parâmetros compartilhados de monitoramento
+monitoring_node_exporter_port: 9100 # Porta TCP utilizada pelo Node Exporter nos hosts [web] e pelo scrape do Prometheus

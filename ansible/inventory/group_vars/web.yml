@@ -1,0 +1,8 @@
+---
+# Variáveis de grupo aplicadas exclusivamente às VMs do grupo [web]
+
+# Lista de serviços públicos autorizados no firewall dos servidores de aplicação
+# Nota: A porta 9100 (Node Exporter) é liberada separadamente via rich rule/UFW apenas para o IP de [monitoring]
+security_allowed_firewall_services:
+  - ssh # Porta 22: Acesso administrativo remoto criptografado
+  - http # Porta 80: Tráfego web público direcionado ao proxy reverso Caddy
