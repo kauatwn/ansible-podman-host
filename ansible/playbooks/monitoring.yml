@@ -1,0 +1,17 @@
+---
+# Playbook da camada de observabilidade: configura runtime Podman rootless e stack Prometheus + Grafana
+- name: Provision rootless Podman runtime and Distroless monitoring stack
+  hosts: monitoring
+  become: true
+
+  # Carrega as variáveis padrão da role monitoring para compartilhar monitoring_user com a role podman
+  vars_files:
+    - ../roles/monitoring/defaults/main.yml
+
+  roles:
+    # Prepara o usuário isolado, subuid/subgid e lingering antes de criar units Quadlet
+    - role: podman
+      vars:
+        podman_user: "{{ monitoring_user }}"
+    # Implanta Prometheus, Grafana e libera a porta web no firewall
+    - role: monitoring
