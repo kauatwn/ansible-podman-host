@@ -1,20 +1,12 @@
 ---
-# Playbook principal que orquestra a preparação, endurecimento e deploy dos containers via Podman Quadlets
-- name: Provision and harden rootless Podman host
-  hosts: web # Aplica o playbook aos servidores do grupo [web] definidos no inventário
+# Playbook principal que orquestra o provisionamento multi-host (baseline de segurança/Podman e stack web)
+
+# Play 1: Baseline de segurança e runtime Podman rootless aplicado a todas as VMs ([web] e [monitoring])
+- name: Provision base security and rootless Podman runtime
+  hosts: all # Aplica a preparação base e o hardening em todos os hosts do inventário
   become: true # Executa todas as tarefas com privilégios de superusuário (sudo / root)
   # Desativa a coleta inicial de facts pois sistemas operacionais minimalistas podem não ter Python instalado
   gather_facts: false
-
-  # Variáveis globais do playbook repassadas para as roles filhas (sobrescrevem defaults/main.yml das roles)
-  vars:
-    security_admin_user: sysadmin # Usuário administrativo com privilégios sudo e chave SSH
-    podman_user: appuser # Usuário não privilegiado criado na role podman para containers rootless
-    containers_user: appuser # Usuário não privilegiado proprietário dos Quadlets na role containers
-    containers_app_name: api # Nome identificador do container da aplicação Go e da unit Quadlet
-    containers_app_port: 8080 # Porta TCP interna em que o servidor HTTP da aplicação escuta dentro da rede Podman
-    containers_api_image: localhost/go-api:latest # Tag da imagem OCI construída localmente a partir do Containerfile
-    containers_caddy_image: docker.io/library/caddy:2.11.9-alpine # Imagem oficial leve do Caddy para proxy reverso
 
   pre_tasks:
     # Executa comandos shell puros via SSH (módulo raw não requer Python no host remoto) para garantir a presença do Python 3
@@ -51,8 +43,15 @@
     - name: Gather system facts after Python bootstrap
       ansible.builtin.setup:
 
-  # Execução sequencial das roles para provisionamento modular da máquina
+  # Execução sequencial das roles comuns para endurecimento e preparação do runtime rootless
   roles:
-    - role: security # 1. Hardening do SSH, criação de usuário administrativo e regras do firewalld
+    - role: security # 1. Hardening do SSH, criação de usuário administrativo e regras base de firewall
     - role: podman # 2. Instalação do Podman, criação do usuário rootless, linger e liberação de porta privilegiada (80)
-    - role: containers # 3. Build local da imagem Go, configuração do Caddy e deploy dos Podman Quadlets
+
+# Play 2: Stack da aplicação web (API Go + Caddy) e exportação de métricas do sistema operacional ([web])
+- name: Provision web application stack and Node Exporter
+  hosts: web # Aplica o deploy da aplicação e coleta de métricas apenas aos servidores do grupo [web]
+  become: true # Necessário para gerenciar units via linger e aplicar regras de firewall do Node Exporter
+  roles:
+    - role: containers # 1. Build local da imagem Go, configuração do Caddy e deploy dos Podman Quadlets
+    - role: node_exporter # 2. Instalação do binário Node Exporter e liberação da porta 9100 restrita ao IP de [monitoring]
