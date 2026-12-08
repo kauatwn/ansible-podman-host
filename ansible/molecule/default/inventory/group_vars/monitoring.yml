@@ -1,0 +1,10 @@
+---
+# Variáveis de grupo aplicadas às instâncias de teste pertencentes ao grupo [monitoring]
+
+# Libera apenas SSH no baseline da VM de monitoramento (a porta 3000 do Grafana é liberada pela role monitoring)
+security_allowed_firewall_services:
+  - ssh
+
+# Imagens OCI Distroless oficiais utilizadas na validação E2E do stack de observabilidade
+monitoring_prometheus_image: docker.io/prom/prometheus:v3.16.0-distroless
+monitoring_grafana_image: docker.io/grafana/grafana:13.4.0-distroless-slim
