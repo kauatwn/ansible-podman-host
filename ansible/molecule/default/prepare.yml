@@ -24,6 +24,7 @@
       become: true
       register: systemd_status
       until: (systemd_status.stdout | default('') | trim) in ['running', 'degraded']
+      failed_when: (systemd_status.stdout | default('') | trim) not in ['running', 'degraded']
       retries: 30
       delay: 1
       changed_when: false
