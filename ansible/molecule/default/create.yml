@@ -1,12 +1,22 @@
 ---
-# Fase 'create': Constrói as imagens multi-distro com suporte a systemd e inicializa os containers efêmeros
-# Lê os hosts e metadados de imagem diretamente do inventário nativo (groups['web'])
+# Fase 'create': Cria a rede isolada, constrói as imagens multi-distro com suporte a systemd e inicializa os containers efêmeros
+# Lê os hosts e metadados de imagem diretamente do inventário nativo (groups['all'])
 - name: Create ephemeral multi-distro containers with systemd
   hosts: localhost
   connection: local
   gather_facts: false
 
+  vars:
+    # Nome da rede bridge Docker dedicada para resolução DNS nativa entre os containers [web] e [monitoring]
+    molecule_network_name: molecule-net
+
   tasks:
+    # Cria uma rede bridge dedicada para permitir que o Prometheus alcance os Node Exporters pelo hostname
+    - name: Create isolated Docker network for inter-host communication
+      community.docker.docker_network:
+        name: "{{ molecule_network_name }}"
+        state: present
+
     # Constrói as imagens Docker localmente com base nos Dockerfiles definidos nas host_vars do inventário
     - name: Build test images with systemd installed
       community.docker.docker_image:
@@ -18,12 +28,13 @@
           path: "{{ playbook_dir }}"
           dockerfile: "{{ hostvars[item].test_dockerfile }}"
         state: present
-      loop: "{{ groups['web'] }}"
+      loop: "{{ groups['all'] }}"
 
     # Inicia cada container com privilégios de kernel e montagens de cgroup necessárias para o systemd
     - name: Start test containers with systemd init
       community.docker.docker_container:
         name: "{{ item }}"
+        hostname: "{{ item }}" # Define o hostname igual ao nome no inventário para resolução DNS na molecule-net
         image: "{{ hostvars[item].test_image }}:{{ hostvars[item].test_tag }}"
         state: started
         # Trade-off consciente para testes: privileged: true é necessário aqui porque o systemd precisa
@@ -39,9 +50,12 @@
         # Monta o sistema de arquivos de cgroups do host em modo leitura e escrita
         volumes:
           - /sys/fs/cgroup:/sys/fs/cgroup:rw
+        # Conecta o container na rede isolada para comunicação inter-hosts durante o teste E2E
+        networks:
+          - name: "{{ molecule_network_name }}"
         # Inicializa o processo systemd como PID 1
         command: /usr/sbin/init
         # Sinal RTMIN+3 instrui o systemd a efetuar desligamento gracioso (halt/poweroff)
         stop_signal: SIGRTMIN+3
         recreate: false
-      loop: "{{ groups['web'] }}"
+      loop: "{{ groups['all'] }}"

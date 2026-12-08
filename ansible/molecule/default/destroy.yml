@@ -1,10 +1,14 @@
 ---
-# Fase 'destroy': Para e remove os containers efêmeros garantindo recuperação total de recursos
-# Lê os hosts diretamente do inventário nativo (groups['web']) mantendo fonte única da verdade
+# Fase 'destroy': Para e remove os containers efêmeros e a rede de teste garantindo recuperação total de recursos
+# Lê os hosts diretamente do inventário nativo (groups['all']) mantendo fonte única da verdade
 - name: Destroy ephemeral multi-distro test containers
   hosts: localhost
   connection: local
   gather_facts: false
+
+  vars:
+    # Nome da rede bridge Docker criada na fase 'create'
+    molecule_network_name: molecule-net
 
   tasks:
     # Para e remove os containers Docker utilizados no cenário de teste
@@ -13,4 +17,10 @@
         name: "{{ item }}"
         state: absent # Remove o container se ele existir
         force_kill: true # Força parada imediata se necessário
-      loop: "{{ groups['web'] }}"
+      loop: "{{ groups['all'] }}"
+
+    # Remove a rede bridge Docker isolada após encerrar todos os containers conectados
+    - name: Remove isolated Docker test network
+      community.docker.docker_network:
+        name: "{{ molecule_network_name }}"
+        state: absent
