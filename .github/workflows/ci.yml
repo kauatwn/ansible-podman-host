@@ -102,11 +102,9 @@ jobs:
         with:
           python-version: "3.15"
 
-      # Configura o Buildx no driver 'docker' para compartilhar o cache de camadas com o Molecule
+      # Configura o Buildx com o driver padrão (docker-container), que suporta exportação de cache type=gha
       - name: "Set up Docker Buildx"
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-        with:
-          driver: docker
 
       # Pré-constrói e armazena em cache (GitHub Actions Cache) a imagem base de teste Fedora 44
       - name: "Build & Cache Molecule Fedora 44 Base Image"
