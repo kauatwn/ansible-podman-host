@@ -14,11 +14,14 @@
     # Recupera o endereço IPv4 da VM de monitoramento via ansible_facts para validar a restrição de origem no firewall
     - name: Set expected monitor IPv4 address for firewall assertions
       ansible.builtin.set_fact:
-        monitor_ipv4: >-
-          {{
-            hostvars[groups['monitoring'][0]]['ansible_facts']['default_ipv4']['address']
-            | default(hostvars[groups['monitoring'][0]]['ansible_facts']['all_ipv4_addresses'][0])
-          }}
+        monitor_ipv4: "{{ hostvars[groups['monitoring'][0]]['ansible_facts']['default_ipv4']['address'] | default('') }}"
+
+    # Garante que o IP do servidor de monitoramento foi resolvido antes de auditar as regras de firewall
+    - name: Assert monitoring host IPv4 address was discovered
+      ansible.builtin.assert:
+        that:
+          - monitor_ipv4 | length > 0
+        fail_msg: "Could not resolve IPv4 address for monitoring host (ensure iproute/iproute2 is installed)"
 
     # Lista as rich rules ativas no firewalld em sistemas RedHat/Fedora
     - name: Check firewalld rich rules for Node Exporter on RedHat

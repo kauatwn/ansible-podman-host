@@ -1,20 +1,26 @@
-# Dockerfile for Debian 13 (testing) with systemd, sudo, and ansible user
+# Imagem base oficial slim do Debian 13 (suporte nativo multi-arquitetura: arm64 e amd64)
 FROM debian:13-slim
 
-# Install systemd, sudo, utilities, and container-only rootless Podman test dependencies (procps, fuse-overlayfs)
+# Instala systemd (PID 1), sudo (para validar become: true), util-linux (/usr/sbin/nologin),
+# iproute2 (para coleta de default_ipv4 pelo Ansible) e dependências exclusivas para rodar
+# Podman rootless dentro de containers Docker (procps, fuse-overlayfs)
 RUN apt-get update && apt-get install -y --no-install-recommends \
         systemd-sysv \
         sudo \
         util-linux \
+        iproute2 \
         procps \
         fuse-overlayfs && \
     apt-get clean && rm -rf /var/lib/apt/lists/*
 
-# Create non-privileged ansible user with passwordless sudo
+# Cria um usuário comum no grupo sudo sem senha para simular o acesso inicial de uma VM cloud
+# e validar se todas as tasks do playbook escalam privilégios corretamente via become: true
 RUN useradd -m -G sudo ansible && \
     echo 'ansible ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/ansible && \
     chmod 0440 /etc/sudoers.d/ansible
 
+# Define explicitamente o sinal POSIX esperado pelo systemd para encerramento gracioso no molecule destroy
 STOPSIGNAL SIGRTMIN+3
 
+# Inicia o systemd como processo principal (PID 1) como root; o Ansible conectará como o usuário 'ansible'
 CMD ["/usr/sbin/init"]
