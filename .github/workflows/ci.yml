@@ -21,12 +21,16 @@ defaults:
 env:
   PY_COLORS: "1"
   ANSIBLE_FORCE_COLOR: "1"
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
 
 jobs:
   go-quality:
-    name: "Go: Lint, Test & Vulncheck"
+    name: "Go: Lint, Test, Build & Vulncheck"
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
 
     steps:
       - name: "Checkout code"
@@ -39,7 +43,7 @@ jobs:
         with:
           go-version-file: "go.mod"
           cache: true
-          cache-dependency-path: "go.sum"
+          cache-dependency-path: "go.mod"
 
       - name: "Check Code Formatting (gofmt)"
         run: |
@@ -54,6 +58,9 @@ jobs:
       - name: "Run Unit Tests"
         run: go test -race -v ./...
 
+      - name: "Build Static Binary"
+        run: CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /dev/null ./cmd/api
+
       - name: "Run Go Vulnerability Check (govulncheck)"
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
@@ -61,6 +68,8 @@ jobs:
     name: "Ansible: Lint & Validate Playbook Syntax"
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
 
     steps:
       - name: "Checkout code"
@@ -83,12 +92,15 @@ jobs:
         run: |
           ansible-galaxy collection install -r requirements.yml
           ansible-lint
-          ansible-playbook --syntax-check -i inventory/hosts.ini playbooks/site.yml
+          ansible-playbook --syntax-check -i inventory/hosts.example.ini playbooks/site.yml
+          ansible-playbook --syntax-check -i molecule/default/inventory/ molecule/default/converge.yml molecule/default/verify.yml
 
   molecule-test:
     name: "Molecule: Multi-Distro Rootless Quadlets & Idempotence (Fedora 44 & Debian 13)"
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    permissions:
+      contents: read
     needs: [go-quality, ansible-lint]
 
     steps:
@@ -112,10 +124,10 @@ jobs:
         with:
           context: ansible/molecule/default
           file: ansible/molecule/default/Dockerfile
-          tags: molecule_local/quay.io/fedora/fedora:44
+          tags: molecule-fedora-systemd:44
           load: true
           cache-from: type=gha,scope=molecule-fedora-44
-          cache-to: type=gha,scope=molecule-fedora-44,mode=max
+          cache-to: ${{ github.event_name != 'pull_request' && 'type=gha,mode=max,scope=molecule-fedora-44' || '' }}
 
       # Pré-constrói e armazena em cache (GitHub Actions Cache) a imagem base de teste Debian 13
       - name: "Build & Cache Molecule Debian 13 Base Image"
@@ -123,10 +135,10 @@ jobs:
         with:
           context: ansible/molecule/default
           file: ansible/molecule/default/Dockerfile.debian
-          tags: molecule_local/debian:13-slim
+          tags: molecule-debian-systemd:13
           load: true
           cache-from: type=gha,scope=molecule-debian-13
-          cache-to: type=gha,scope=molecule-debian-13,mode=max
+          cache-to: ${{ github.event_name != 'pull_request' && 'type=gha,mode=max,scope=molecule-debian-13' || '' }}
 
       # Instala ansible, molecule e o SDK Python 'docker' exigido pelos módulos community.docker
       - name: "Install Ansible, Molecule & Docker SDK"
@@ -141,26 +153,92 @@ jobs:
       - name: "Diagnostics on Failure"
         if: failure()
         run: |
+          set +e
           echo "=== Running Test Containers ==="
           docker ps -a
           for container in fedora-app-test debian-app-test fedora-monitor-test; do
             if docker ps -a --format '{{.Names}}' | grep -q "^${container}$"; then
-              ssh_unit="sshd"
-              [[ "$container" == "debian-app-test" ]] && ssh_unit="ssh"
+              if [[ "$container" == "debian-app-test" ]]; then
+                system_units=(ssh ufw node_exporter)
+              elif [[ "$container" == "fedora-monitor-test" ]]; then
+                system_units=(sshd firewalld)
+              else
+                system_units=(sshd firewalld node_exporter)
+              fi
+
+              if [[ "$container" == "fedora-monitor-test" ]]; then
+                user_units=(prometheus.service grafana.service)
+              else
+                user_units=(api.service caddy.service podman-auto-update.timer)
+              fi
+
               echo "=== [${container}] System Units Status ==="
-              docker exec "$container" systemctl status "$ssh_unit" firewalld --no-pager || true
+              docker exec "$container" systemctl status "${system_units[@]}" --no-pager
+
               echo "=== [${container}] Rootless Quadlet User Units Status ==="
-              docker exec "$container" bash -c '
-                if id appuser >/dev/null 2>&1; then
-                  uid=$(id -u appuser)
-                  sudo -u appuser XDG_RUNTIME_DIR="/run/user/${uid}" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/${uid}/bus" systemctl --user status api.service caddy.service --no-pager || true
-                  sudo -u appuser podman ps -a || true
-                fi
-              '
+              if docker exec "$container" id appuser >/dev/null 2>&1; then
+                uid="$(docker exec "$container" id -u appuser)"
+                docker exec -u appuser \
+                  -e "XDG_RUNTIME_DIR=/run/user/${uid}" \
+                  -e "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${uid}/bus" \
+                  "$container" systemctl --user status "${user_units[@]}" --no-pager
+                docker exec -u appuser "$container" podman ps -a
+              fi
             fi
           done
 
       - name: "Destroy Ephemeral Test Containers"
         if: always()
         working-directory: ansible
-        run: molecule destroy || true
+        run: molecule destroy
+
+  publish-ghcr:
+    name: "Publish: Build & Push Go API Image to GHCR"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    needs: [go-quality, ansible-lint, molecule-test]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: "Checkout code"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: "Set up Docker Buildx"
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: "Log in to GitHub Container Registry (GHCR)"
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: "Extract OCI Image Metadata & Tags"
+        id: meta
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v6.0.0
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=raw,value=latest
+            type=sha,prefix=sha-,format=short
+
+      - name: "Build & Push Distroless Go API Image"
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Containerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          annotations: |
+            index:org.opencontainers.image.title=Ansible Podman Host API
+            index:org.opencontainers.image.description=Minimalist Go HTTP API deployed via Rootless Podman Quadlets and Ansible
+            index:org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=go-api
+          cache-to: type=gha,scope=go-api,mode=max
