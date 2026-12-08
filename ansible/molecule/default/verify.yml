@@ -8,3 +8,7 @@
 # 2. Valida a stack web (API Go + Caddy), regras de firewall por IP e o Node Exporter nos hosts [web]
 - name: Import web application stack verification playbook
   ansible.builtin.import_playbook: verify_web.yml
+
+# 3. Valida a stack de monitoramento (Prometheus + Grafana) e os serviços transientes gerados pelos Quadlets nos hosts [monitoring]
+- name: Import monitoring stack verification playbook
+  ansible.builtin.import_playbook: verify_monitoring.yml
