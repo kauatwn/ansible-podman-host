@@ -1,0 +1,34 @@
+[Unit]
+# Metadados e ordem de inicialização do servidor Grafana
+Description=Grafana Dashboard Server (Rootless Podman Quadlet)
+After=network-online.target prometheus.service
+# Garante que o container do Prometheus esteja ativo antes de iniciar o Grafana
+Requires=prometheus.service
+
+[Container]
+# Imagem OCI Distroless Slim oficial do Grafana
+Image={{ monitoring_grafana_image }}
+# Nome do container no runtime rootless
+ContainerName=grafana
+# Conecta na mesma rede privada do Prometheus para comunicação via DNS interno (aardvark-dns)
+Network=monitoring.network
+# Publica a porta configurada do Grafana no host (padrão 3000)
+PublishPort={{ monitoring_grafana_port }}:3000
+# Credenciais do administrador inicial e bloqueio de autocadastro de usuários externos
+Environment=GF_SECURITY_ADMIN_USER={{ monitoring_grafana_admin_user }}
+Environment=GF_SECURITY_ADMIN_PASSWORD={{ monitoring_grafana_admin_password }}
+Environment=GF_USERS_ALLOW_SIGN_UP=false
+# Monta os arquivos de auto-provisioning e dashboards em modo somente leitura (:ro) com rótulo SELinux (:Z)
+Volume=%h/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro,Z
+Volume=%h/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro,Z
+# Monta o volume nomeado gerenciado pelo Quadlet grafana-data.volume para persistência interna
+Volume=grafana-data.volume:/var/lib/grafana
+
+[Service]
+# Reinicia o container automaticamente caso ocorra qualquer interrupção
+Restart=always
+RestartSec=5
+
+[Install]
+# Inicia automaticamente junto com a sessão systemd --user
+WantedBy=default.target

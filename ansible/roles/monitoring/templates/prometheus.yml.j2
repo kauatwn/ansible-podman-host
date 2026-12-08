@@ -1,0 +1,16 @@
+# Configuração de coleta de métricas (scrape) do servidor Prometheus
+global:
+  # Intervalo padrão entre cada coleta nos endpoints /metrics dos alvos monitorados
+  scrape_interval: 15s
+  # Intervalo padrão para avaliação de regras de gravação e alerta
+  evaluation_interval: 15s
+
+scrape_configs:
+  # Job responsável por coletar métricas de CPU, memória, disco e rede dos servidores Linux via Node Exporter
+  - job_name: "linux_hosts"
+    static_configs:
+      # Gera dinamicamente a lista de alvos usando o IPv4 principal de cada host do grupo [web]
+      - targets:
+{% for host in groups['web'] | default([]) %}
+          - "{{ hostvars[host]['ansible_facts']['default_ipv4']['address'] | default(hostvars[host]['ansible_host'] | default(host)) }}:{{ monitoring_node_exporter_port }}"
+{% endfor %}

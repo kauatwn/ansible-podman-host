@@ -1,0 +1,12 @@
+# Provisionamento declarativo de dashboards a partir de arquivos JSON locais no container do Grafana
+apiVersion: 1
+
+providers:
+  - name: "Infrastructure" # Nome do provedor de dashboards
+    orgId: 1 # Organização padrão do Grafana
+    folder: "Linux Hosts" # Pasta criada na UI para agrupar os painéis dos servidores
+    type: file # Carrega dashboards a partir do sistema de arquivos montado
+    disableDeletion: true # Protege os dashboards provisionados contra remoção acidental via UI
+    updateIntervalSeconds: 30 # Intervalo de verificação para recarregar atualizações nos arquivos JSON
+    options:
+      path: /var/lib/grafana/dashboards # Caminho interno montado a partir de ~/monitoring/grafana/dashboards

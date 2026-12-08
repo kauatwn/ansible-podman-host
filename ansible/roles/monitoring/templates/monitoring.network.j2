@@ -1,0 +1,7 @@
+[Unit]
+# Rede privada gerenciada pelo Podman com resolução DNS interna entre Prometheus e Grafana (aardvark-dns)
+Description=Internal Podman network for Prometheus and Grafana
+
+[Network]
+# Nome da bridge rootless criada no host
+NetworkName=monitoring-net

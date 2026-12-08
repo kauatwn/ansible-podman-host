@@ -1,0 +1,124 @@
+---
+# Consulta o banco passwd do sistema para descobrir o UID numérico atribuído ao monitoring_user
+- name: Retrieve UID of rootless monitoring user
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ monitoring_user }}"
+
+# Armazena o UID numérico em um fact para compor o caminho XDG_RUNTIME_DIR (/run/user/<UID>)
+- name: Set monitoring_user_uid fact
+  ansible.builtin.set_fact:
+    monitoring_user_uid: "{{ ansible_facts.getent_passwd[monitoring_user][1] }}"
+
+# Garante que a instância systemd --user do monitoring_user esteja inicializada antes de gerenciar units de usuário
+- name: Ensure systemd user instance is active
+  ansible.builtin.systemd:
+    name: "user@{{ monitoring_user_uid }}.service"
+    state: started
+
+# Cria os diretórios de configuração do Prometheus, auto-provisioning do Grafana e units Quadlet no /home do usuário
+- name: Ensure rootless monitoring directories exist
+  ansible.builtin.file:
+    path: "/home/{{ monitoring_user }}/{{ item }}"
+    state: directory
+    owner: "{{ monitoring_user }}"
+    group: "{{ monitoring_user }}"
+    mode: "0755"
+  loop:
+    - monitoring/prometheus # Armazena o prometheus.yml montado no container do Prometheus
+    - monitoring/grafana/provisioning/datasources # Provisionamento declarativo da fonte de dados Prometheus
+    - monitoring/grafana/provisioning/dashboards # Provisionamento declarativo do provedor de dashboards
+    - monitoring/grafana/dashboards # Diretório onde ficam os arquivos JSON dos dashboards pré-carregados
+    - .config/containers/systemd # Diretório padrão lido pelo gerador systemd do Podman Quadlet
+
+# Renderiza o arquivo de configuração do Prometheus apontando os targets dinâmicos dos servidores [web]
+- name: Render Prometheus scrape configuration
+  ansible.builtin.template:
+    src: prometheus.yml.j2
+    dest: "/home/{{ monitoring_user }}/monitoring/prometheus/prometheus.yml"
+    owner: "{{ monitoring_user }}"
+    group: "{{ monitoring_user }}"
+    mode: "0644"
+  notify: Restart Prometheus container # Reinicia o Prometheus se a lista de alvos ou intervalos de coleta mudarem
+
+# Renderiza os arquivos de auto-provisioning do Grafana (datasource Prometheus e provedor de dashboards)
+- name: Render Grafana datasource and dashboard provisioning files
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "/home/{{ monitoring_user }}/monitoring/grafana/{{ item.dest }}"
+    owner: "{{ monitoring_user }}"
+    group: "{{ monitoring_user }}"
+    mode: "0644"
+  loop:
+    - {
+        src: "grafana-datasource.yml.j2",
+        dest: "provisioning/datasources/prometheus.yml",
+      }
+    - {
+        src: "grafana-dashboard-provider.yml.j2",
+        dest: "provisioning/dashboards/provider.yml",
+      }
+  notify: Restart Grafana container # Reinicia o Grafana caso as regras de provisionamento sejam alteradas
+
+# Copia o dashboard pré-configurado do Node Exporter para visualização imediata das métricas dos hosts Linux
+- name: Copy pre-built Node Exporter host dashboard JSON
+  ansible.builtin.copy:
+    src: node-exporter-dashboard.json
+    dest: "/home/{{ monitoring_user }}/monitoring/grafana/dashboards/node-exporter-host.json"
+    owner: "{{ monitoring_user }}"
+    group: "{{ monitoring_user }}"
+    mode: "0644"
+  notify: Restart Grafana container # Reinicia o Grafana caso o JSON do dashboard seja atualizado
+
+# Implanta os arquivos declarativos Quadlet (.network, .volume e .container) no diretório de units do usuário
+- name: Deploy monitoring Podman Quadlet unit files
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/home/{{ monitoring_user }}/.config/containers/systemd/{{ item }}"
+    owner: "{{ monitoring_user }}"
+    group: "{{ monitoring_user }}"
+    mode: "0644"
+  loop:
+    - monitoring.network # Rede privada entre Prometheus e Grafana com DNS interno (aardvark-dns)
+    - prometheus-data.volume # Volume persistente da base TSDB do Prometheus
+    - grafana-data.volume # Volume persistente de estado e preferências do Grafana
+    - prometheus.container # Unit Quadlet do servidor Prometheus (Distroless)
+    - grafana.container # Unit Quadlet do servidor Grafana (Distroless Slim)
+  notify: Reload monitoring user systemd # Recarrega o daemon systemd --user após criar ou alterar Quadlets
+
+# Executa imediatamente o daemon-reload do usuário caso algum Quadlet tenha sido criado ou alterado
+- name: Flush handlers to generate systemd services from Quadlets
+  ansible.builtin.meta: flush_handlers
+
+# Garante que os serviços gerados pelos Quadlets estejam em execução
+# Nota: Units geradas por Quadlets são transientes e ativadas via WantedBy=default.target (não usam enabled: true)
+- name: Ensure monitoring Quadlet services are running
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    state: started
+    scope: user
+  become: true
+  become_user: "{{ monitoring_user }}"
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ monitoring_user_uid }}"
+    DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ monitoring_user_uid }}/bus"
+  loop:
+    - prometheus.service # Unit gerada por prometheus.container
+    - grafana.service # Unit gerada por grafana.container
+
+# Libera a porta web do Grafana (3000) no firewalld em sistemas RedHat/Fedora
+- name: Allow Grafana web UI port in firewalld (RedHat)
+  ansible.posix.firewalld:
+    port: "{{ monitoring_grafana_port }}/tcp"
+    permanent: true # Grava a regra na configuração persistente do firewall para resistir a reboots
+    immediate: true # Aplica a regra imediatamente em tempo de execução sem exigir reload manual
+    state: enabled
+  when: ansible_facts['os_family'] == 'RedHat'
+
+# Libera a porta web do Grafana (3000) no UFW em sistemas Debian/Ubuntu
+- name: Allow Grafana web UI port in UFW (Debian)
+  community.general.ufw:
+    rule: allow
+    port: "{{ monitoring_grafana_port | string }}"
+    proto: tcp
+  when: ansible_facts['os_family'] == 'Debian'
