@@ -1,5 +1,5 @@
 ---
-# Fase 'prepare': Prepara pré-requisitos na máquina de controle e aguarda a inicialização do container
+# Fase 'prepare': Prepara pré-requisitos na máquina de controle e aguarda a inicialização dos containers
 - name: Prepare control node prerequisites
   hosts: localhost
   connection: local
@@ -12,9 +12,9 @@
         cmd: ssh-keygen -t ed25519 -f "{{ lookup('env', 'HOME') }}/.ssh/id_ed25519" -N ""
         creates: "{{ lookup('env', 'HOME') }}/.ssh/id_ed25519.pub"
 
-# Aguarda o boot completo do systemd no container de teste antes de executar o playbook principal
-- name: Wait for target container systemd initialization
-  hosts: web
+# Aguarda o boot completo do systemd em todos os containers de teste ([web] e [monitoring]) antes de executar o playbook principal
+- name: Wait for target containers systemd initialization
+  hosts: all
   gather_facts: false
 
   tasks:
