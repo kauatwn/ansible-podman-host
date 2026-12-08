@@ -102,6 +102,34 @@ jobs:
         with:
           python-version: "3.15"
 
+      # Configura o Buildx no driver 'docker' para compartilhar o cache de camadas com o Molecule
+      - name: "Set up Docker Buildx"
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver: docker
+
+      # Pré-constrói e armazena em cache (GitHub Actions Cache) a imagem base de teste Fedora 44
+      - name: "Build & Cache Molecule Fedora 44 Base Image"
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ansible/molecule/default
+          file: ansible/molecule/default/Dockerfile
+          tags: molecule_local/quay.io/fedora/fedora:44
+          load: true
+          cache-from: type=gha,scope=molecule-fedora-44
+          cache-to: type=gha,scope=molecule-fedora-44,mode=max
+
+      # Pré-constrói e armazena em cache (GitHub Actions Cache) a imagem base de teste Debian 13
+      - name: "Build & Cache Molecule Debian 13 Base Image"
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ansible/molecule/default
+          file: ansible/molecule/default/Dockerfile.debian
+          tags: molecule_local/debian:13-slim
+          load: true
+          cache-from: type=gha,scope=molecule-debian-13
+          cache-to: type=gha,scope=molecule-debian-13,mode=max
+
       # Instala ansible, molecule e o SDK Python 'docker' exigido pelos módulos community.docker
       - name: "Install Ansible, Molecule & Docker SDK"
         run: |
@@ -117,10 +145,10 @@ jobs:
         run: |
           echo "=== Running Test Containers ==="
           docker ps -a
-          for container in fedora-test debian-test; do
+          for container in fedora-app-test debian-app-test fedora-monitor-test; do
             if docker ps -a --format '{{.Names}}' | grep -q "^${container}$"; then
               ssh_unit="sshd"
-              [[ "$container" == "debian-test" ]] && ssh_unit="ssh"
+              [[ "$container" == "debian-app-test" ]] && ssh_unit="ssh"
               echo "=== [${container}] System Units Status ==="
               docker exec "$container" systemctl status "$ssh_unit" firewalld --no-pager || true
               echo "=== [${container}] Rootless Quadlet User Units Status ==="
