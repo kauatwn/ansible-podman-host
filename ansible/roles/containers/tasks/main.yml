@@ -16,7 +16,7 @@
     name: "user@{{ containers_user_uid }}.service"
     state: started
 
-# Cria os diretórios de build, configuração do Caddy e units Quadlet dentro do /home do containers_user
+# Cria os diretórios de configuração do Caddy e units Quadlet dentro do /home do containers_user
 - name: Ensure rootless directories exist
   ansible.builtin.file:
     path: "/home/{{ containers_user }}/{{ item }}"
@@ -25,11 +25,20 @@
     group: "{{ containers_user }}"
     mode: "0755"
   loop:
-    - build # Contexto de build para construção local da imagem OCI
     - caddy # Diretório que hospeda o Caddyfile montado no container
     - .config/containers/systemd # Diretório padrão lido pelo gerador systemd do Podman Quadlet
 
-# Copia os arquivos obrigatórios do projeto Go para o diretório de build do containers_user
+# Cria o diretório de contexto de build apenas quando a imagem for construída localmente (prefixo localhost/)
+- name: Ensure rootless build directory exists for local image builds
+  ansible.builtin.file:
+    path: "/home/{{ containers_user }}/build"
+    state: directory
+    owner: "{{ containers_user }}"
+    group: "{{ containers_user }}"
+    mode: "0755"
+  when: containers_api_image.startswith('localhost/')
+
+# Copia os arquivos obrigatórios do projeto Go apenas em ambientes de build local (ex: Molecule)
 - name: Copy required Go source files and Containerfile to build directory
   ansible.builtin.copy:
     src: "{{ containers_repo_root }}/{{ item }}"
@@ -41,6 +50,7 @@
     - Containerfile
     - go.mod
     - cmd
+  when: containers_api_image.startswith('localhost/')
 
 # Copia arquivos/diretórios opcionais (go.sum e internal/) caso existam no repositório local
 - name: Copy optional Go files and directories if present
@@ -53,9 +63,11 @@
   loop:
     - go.sum
     - internal
-  when: (containers_repo_root ~ '/' ~ item) is exists
+  when:
+    - containers_api_image.startswith('localhost/')
+    - ((containers_repo_root | default('')) ~ '/' ~ item) is exists
 
-# Constrói a imagem OCI da API Go localmente usando o Podman em modo rootless
+# Constrói a imagem OCI da API Go localmente usando o Podman em modo rootless (ignorado ao consumir de registry remoto como GHCR)
 - name: Build Go API OCI image with rootless Podman
   containers.podman.podman_image:
     name: "{{ containers_api_image.split(':')[0] }}"
@@ -69,6 +81,7 @@
   become: true
   become_user: "{{ containers_user }}"
   notify: Restart API container
+  when: containers_api_image.startswith('localhost/')
 
 # Renderiza o arquivo de configuração do Caddy com o upstream apontando para o container da API
 - name: Deploy Caddyfile configuration
@@ -115,3 +128,16 @@
   loop:
     - "{{ containers_app_name }}.service"
     - caddy.service
+
+# Habilita o timer nativo do Podman para verificar novas digests no GHCR e reiniciar containers com AutoUpdate=registry
+- name: Enable and start Podman auto-update user timer
+  ansible.builtin.systemd:
+    name: podman-auto-update.timer
+    enabled: true
+    state: started
+    scope: user
+  become: true
+  become_user: "{{ containers_user }}"
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ containers_user_uid }}"
+    DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ containers_user_uid }}/bus"
