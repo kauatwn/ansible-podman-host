@@ -14,3 +14,9 @@ node_exporter_port: 9100
 node_exporter_arch_map:
   x86_64: amd64 # Servidores x86 64 bits
   aarch64: arm64 # Servidores ARM 64 bits (ex: Apple Silicon / Graviton)
+
+# Nome base do pacote oficial conforme versão e arquitetura detectada no host gerenciado
+node_exporter_release_name: "node_exporter-{{ node_exporter_version }}.linux-{{ node_exporter_arch_map[ansible_facts['architecture']] }}"
+
+# URL completa do tarball oficial do Prometheus Node Exporter no GitHub Releases
+node_exporter_download_url: "https://github.com/prometheus/node_exporter/releases/download/v{{ node_exporter_version }}/{{ node_exporter_release_name }}.tar.gz"
