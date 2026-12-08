@@ -9,3 +9,6 @@ security_allowed_firewall_services:
 # Caminho absoluto da raiz do repositório contendo o Containerfile e o código-fonte Go
 # Utiliza lookup('env') porque o Ansible lê group_vars diretamente, sem pré-processamento de variáveis do Molecule
 containers_repo_root: "{{ lookup('env', 'MOLECULE_PROJECT_DIRECTORY') }}/.."
+
+# Sobrescreve a imagem do GHCR por uma tag local construída a partir do Containerfile durante o teste E2E
+containers_api_image: localhost/go-api:molecule
