@@ -100,6 +100,41 @@
       loop_control:
         label: "{{ item.item }}"
 
+    # Audita se o timer nativo podman-auto-update.timer está habilitado e ativo na sessão do usuário
+    - name: Check Podman auto-update user timer status
+      ansible.builtin.systemd:
+        name: podman-auto-update.timer
+        scope: user
+      become: true
+      become_user: "{{ containers_user }}"
+      environment:
+        XDG_RUNTIME_DIR: "/run/user/{{ verify_containers_user_uid }}"
+        DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ verify_containers_user_uid }}/bus"
+      register: podman_auto_update_timer
+
+    # Garante que o timer responsável por aplicar AutoUpdate nos Quadlets está ativo e habilitado
+    - name: Assert Podman auto-update user timer is active and enabled
+      ansible.builtin.assert:
+        that:
+          - podman_auto_update_timer.status.ActiveState == 'active'
+          - podman_auto_update_timer.status.UnitFileState == 'enabled'
+        fail_msg: "podman-auto-update.timer is not active or not enabled for {{ containers_user }}"
+
+    # Lê a unit Quadlet da API para validar a diretiva AutoUpdate aplicada conforme a origem da imagem
+    - name: Read API Quadlet unit file
+      ansible.builtin.slurp:
+        src: "/home/{{ containers_user }}/.config/containers/systemd/{{ containers_app_name }}.container"
+      register: api_quadlet_file
+
+    # Garante que AutoUpdate=local foi aplicado para builds locais e AutoUpdate=registry para imagens de registry
+    - name: Assert API Quadlet configures expected AutoUpdate policy
+      ansible.builtin.assert:
+        that:
+          - >-
+            ('AutoUpdate=' ~ ('local' if containers_api_image.startswith('localhost/') else 'registry'))
+            in (api_quadlet_file.content | b64decode)
+        fail_msg: "Expected AutoUpdate directive missing from {{ containers_app_name }}.container"
+
     # Valida o isolamento de rede: a porta interna da API (8080) não deve estar exposta diretamente no host
     - name: Ensure internal API port is not exposed directly on the host
       ansible.builtin.wait_for:

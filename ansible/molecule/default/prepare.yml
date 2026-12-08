@@ -20,7 +20,10 @@
   tasks:
     # Executa verificação em raw (sem requerer Python) até que o systemd alcance estado 'running' ou 'degraded'
     - name: Wait until systemd is ready inside container
-      ansible.builtin.raw: systemctl is-system-running --wait || true
+      ansible.builtin.raw: |
+        systemctl is-system-running --wait && exit 0
+        state="$(systemctl is-system-running)"
+        [ "$state" = "running" ] || [ "$state" = "degraded" ]
       changed_when: false
 
     # Habilita propagação rshared em / para evitar avisos e falhas de bind mount no Podman rootless dentro do Docker
