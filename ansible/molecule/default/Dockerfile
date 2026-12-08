@@ -1,9 +1,10 @@
 # Imagem base oficial do Fedora 44 (suporte nativo multi-arquitetura: arm64 e amd64)
 FROM quay.io/fedora/fedora:44
 
-# Instala systemd (PID 1), util-linux (/usr/sbin/nologin), sudo (para validar become: true)
-# e dependências exclusivas para rodar Podman rootless dentro de containers Docker (procps-ng, fuse-overlayfs, shadow-utils)
-RUN dnf -y install systemd util-linux sudo procps-ng fuse-overlayfs shadow-utils \
+# Instala systemd (PID 1), util-linux (/usr/sbin/nologin), sudo (para validar become: true),
+# iproute (para coleta de default_ipv4 pelo Ansible) e dependências exclusivas para rodar
+# Podman rootless dentro de containers Docker (procps-ng, fuse-overlayfs, shadow-utils)
+RUN dnf -y install systemd util-linux sudo iproute procps-ng fuse-overlayfs shadow-utils \
     && dnf clean all \
     && rm -rf /var/cache/dnf \
     && chmod u+s /usr/bin/newuidmap /usr/bin/newgidmap
