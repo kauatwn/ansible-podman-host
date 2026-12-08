@@ -1,0 +1,23 @@
+---
+# Variáveis globais aplicadas a todas as instâncias de teste pertencentes aos grupos [web] e [monitoring]
+
+# Força o conector Docker como usuário não-privilegiado em todas as instâncias para validar become: true sem SSH
+ansible_connection: community.docker.docker
+ansible_user: ansible
+
+# Usuários base compartilhados entre todas as roles e VMs
+security_admin_user: sysadmin
+podman_user: appuser
+
+# Vincula o usuário dos Quadlets ao mesmo usuário rootless criado na role podman
+containers_user: "{{ podman_user }}"
+monitoring_user: "{{ podman_user }}"
+
+# Parâmetros da aplicação Go e proxy reverso
+containers_app_name: api
+containers_app_port: 8080
+containers_api_image: localhost/go-api:latest
+containers_caddy_image: docker.io/library/caddy:2.11.9-alpine
+
+# Porta TCP utilizada pelo Prometheus Node Exporter para expor métricas do sistema operacional
+monitoring_node_exporter_port: 9100
