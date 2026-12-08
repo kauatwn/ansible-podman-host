@@ -1,0 +1,21 @@
+---
+# Valores padrão das variáveis da role monitoring (podem ser sobrescritas no playbook ou inventário)
+
+# Usuário não privilegiado proprietário dos containers rootless e dos arquivos Quadlet de monitoramento
+monitoring_user: appuser
+
+# Imagem OCI Distroless oficial do servidor Prometheus para coleta e armazenamento de métricas (TSDB)
+monitoring_prometheus_image: docker.io/prom/prometheus:v3.16.0-distroless
+
+# Imagem OCI Distroless Slim oficial do Grafana para visualização de dashboards
+monitoring_grafana_image: docker.io/grafana/grafana:13.4.0-distroless-slim
+
+# Porta TCP pública exposta no host para acesso à interface web do Grafana
+monitoring_grafana_port: 3000
+
+# Credenciais iniciais de administração do Grafana (sobrescrever via Ansible Vault em produção)
+monitoring_grafana_admin_user: admin
+monitoring_grafana_admin_password: admin
+
+# Porta TCP de destino utilizada pelo Prometheus para coletar métricas do Node Exporter nos hosts [web]
+monitoring_node_exporter_port: 9100

@@ -1,0 +1,28 @@
+[Unit]
+# Metadados e dependências do serviço gerado pelo Quadlet para o Prometheus
+Description=Prometheus Server (Rootless Podman Quadlet)
+After=network-online.target
+
+[Container]
+# Imagem OCI Distroless oficial do Prometheus (sem shell ou gerenciador de pacotes)
+Image={{ monitoring_prometheus_image }}
+# Nome do container e hostname utilizado pelo Grafana na rede privada (http://prometheus:9090)
+ContainerName=prometheus
+# Conecta apenas na rede privada monitoring.network sem publicar portas diretamente no host
+Network=monitoring.network
+# Sem PublishPort: acessível apenas internamente pelo Grafana via DNS (http://prometheus:9090)
+# Monta o arquivo prometheus.yml em modo somente leitura (:ro) e aplica rótulo SELinux privado (:Z)
+Volume=%h/monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro,Z
+# Monta o volume nomeado gerenciado pelo Quadlet prometheus-data.volume para persistência das métricas
+Volume=prometheus-data.volume:/prometheus
+# Define o arquivo de configuração, caminho da base TSDB e retenção histórica de 15 dias
+Exec=--config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus --storage.tsdb.retention.time=15d
+
+[Service]
+# Reinicia o container automaticamente caso o processo encerre com falha
+Restart=always
+RestartSec=5
+
+[Install]
+# Inicia automaticamente quando a sessão systemd --user do monitoring_user é ativada (boot via linger)
+WantedBy=default.target

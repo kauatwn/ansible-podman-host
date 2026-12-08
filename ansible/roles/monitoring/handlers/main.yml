@@ -1,0 +1,37 @@
+---
+# Handlers acionados por alterações nos arquivos Quadlet ou nas configurações do Prometheus/Grafana
+
+# Recarrega o daemon systemd --user para que o gerador do Podman converta os Quadlets em units .service
+- name: Reload monitoring user systemd
+  ansible.builtin.systemd:
+    daemon_reload: true
+    scope: user
+  become: true
+  become_user: "{{ monitoring_user }}"
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ monitoring_user_uid }}"
+    DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ monitoring_user_uid }}/bus"
+
+# Reinicia o serviço do Prometheus caso o arquivo prometheus.yml seja alterado
+- name: Restart Prometheus container
+  ansible.builtin.systemd:
+    name: prometheus.service
+    state: restarted
+    scope: user
+  become: true
+  become_user: "{{ monitoring_user }}"
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ monitoring_user_uid }}"
+    DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ monitoring_user_uid }}/bus"
+
+# Reinicia o serviço do Grafana caso o provisioning de datasource/dashboards ou o JSON sejam alterados
+- name: Restart Grafana container
+  ansible.builtin.systemd:
+    name: grafana.service
+    state: restarted
+    scope: user
+  become: true
+  become_user: "{{ monitoring_user }}"
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ monitoring_user_uid }}"
+    DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ monitoring_user_uid }}/bus"

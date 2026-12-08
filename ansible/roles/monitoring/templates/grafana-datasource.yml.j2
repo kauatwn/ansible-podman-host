@@ -1,0 +1,11 @@
+# Provisionamento declarativo do datasource Prometheus no Grafana (carregado automaticamente no boot)
+apiVersion: 1
+
+datasources:
+  - name: Prometheus # Nome exibido na interface do Grafana
+    type: prometheus # Tipo oficial do plugin de métricas
+    uid: prometheus # Identificador fixo utilizado pelos dashboards e pela API de proxy (/uid/prometheus)
+    access: proxy # Requisições passam pelo backend do Grafana (evita expor a porta 9090 do Prometheus)
+    url: http://prometheus:9090 # Hostname resolvido pelo aardvark-dns dentro da rede privada monitoring.network
+    isDefault: true # Define como fonte de dados padrão para novas consultas
+    editable: false # Impede edições manuais na UI para manter a infraestrutura como código
