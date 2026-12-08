@@ -1,0 +1,33 @@
+[Unit]
+# Metadados e dependências do serviço nativo do Prometheus Node Exporter
+Description=Prometheus Node Exporter
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# Executa o processo sob o usuário de sistema isolado sem privilégios administrativos
+User={{ node_exporter_user }}
+Group={{ node_exporter_user }}
+Type=simple
+# Expõe métricas de hardware, SO e estado das units systemd na porta configurada
+ExecStart=/usr/local/bin/node_exporter \
+  --web.listen-address=:{{ node_exporter_port }} \
+  --collector.systemd
+
+# Reinicia o daemon automaticamente em caso de falha inesperada
+Restart=always
+RestartSec=5
+
+# Sandboxing do systemd para reduzir a superfície de ataque do processo
+# Impede que o processo ou filhos adquiram novos privilégios (ex: via SUID)
+NoNewPrivileges=yes
+# Monta toda a hierarquia do sistema de arquivos como somente leitura
+ProtectSystem=strict
+# Torna inacessíveis os diretórios /home, /root e /run/user
+ProtectHome=yes
+# Cria um /tmp e /var/tmp privados e isolados para o serviço
+PrivateTmp=yes
+
+[Install]
+# Inicia automaticamente no boot multiusuário padrão do sistema
+WantedBy=multi-user.target

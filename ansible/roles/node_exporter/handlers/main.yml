@@ -1,0 +1,8 @@
+---
+# Handlers acionados por notificações de tarefas da role node_exporter
+- name: Restart node_exporter
+  # Recarrega o systemd e reinicia o serviço caso o binário ou a unit systemd sejam atualizados
+  ansible.builtin.systemd:
+    name: node_exporter.service
+    daemon_reload: true
+    state: restarted
