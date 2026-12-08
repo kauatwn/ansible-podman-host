@@ -50,14 +50,10 @@
     group: "{{ monitoring_user }}"
     mode: "0644"
   loop:
-    - {
-        src: "grafana-datasource.yml.j2",
-        dest: "provisioning/datasources/prometheus.yml",
-      }
-    - {
-        src: "grafana-dashboard-provider.yml.j2",
-        dest: "provisioning/dashboards/provider.yml",
-      }
+    - src: grafana-datasource.yml.j2
+      dest: provisioning/datasources/prometheus.yml
+    - src: grafana-dashboard-provider.yml.j2
+      dest: provisioning/dashboards/provider.yml
   notify: Restart Grafana container # Reinicia o Grafana caso as regras de provisionamento sejam alteradas
 
 # Copia o dashboard pré-configurado do Node Exporter para visualização imediata das métricas dos hosts Linux
