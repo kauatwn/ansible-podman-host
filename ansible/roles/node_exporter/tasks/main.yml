@@ -51,7 +51,7 @@
   ansible.posix.firewalld:
     rich_rule: >-
       rule family="ipv4"
-      source address="{{ hostvars[item]['ansible_default_ipv4']['address'] }}/32"
+      source address="{{ hostvars[item]['ansible_facts']['default_ipv4']['address'] }}/32"
       port protocol="tcp" port="{{ node_exporter_port }}" accept
     permanent: true # Grava a rich rule na configuração persistente do firewall para resistir a reboots
     immediate: true # Aplica a regra imediatamente em tempo de execução sem exigir reload manual
@@ -59,16 +59,16 @@
   loop: "{{ groups['monitoring'] | default([]) }}"
   when:
     - ansible_facts['os_family'] == 'RedHat'
-    - hostvars[item]['ansible_default_ipv4']['address'] is defined # Garante que os facts do host de monitoramento foram coletados
+    - hostvars[item]['ansible_facts']['default_ipv4']['address'] is defined # Garante que os facts do host de monitoramento foram coletados
 
 # Libera a porta 9100 EXCLUSIVAMENTE para o(s) IP(s) do grupo [monitoring] em sistemas Debian/Ubuntu
 - name: Allow Node Exporter port only from monitoring hosts (UFW)
   community.general.ufw:
     rule: allow
-    from_ip: "{{ hostvars[item]['ansible_default_ipv4']['address'] }}" # Restringe a origem ao IP do servidor Prometheus
+    from_ip: "{{ hostvars[item]['ansible_facts']['default_ipv4']['address'] }}" # Restringe a origem ao IP do servidor Prometheus
     port: "{{ node_exporter_port | string }}"
     proto: tcp
   loop: "{{ groups['monitoring'] | default([]) }}"
   when:
     - ansible_facts['os_family'] == 'Debian'
-    - hostvars[item]['ansible_default_ipv4']['address'] is defined # Garante que os facts do host de monitoramento foram coletados
+    - hostvars[item]['ansible_facts']['default_ipv4']['address'] is defined # Garante que os facts do host de monitoramento foram coletados
