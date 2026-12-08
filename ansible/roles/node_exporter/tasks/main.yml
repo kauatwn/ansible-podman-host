@@ -11,16 +11,16 @@
 # Baixa e descompacta o tarball oficial do Node Exporter diretamente no host gerenciado conforme a arquitetura da CPU
 - name: Download and extract Prometheus Node Exporter binary
   ansible.builtin.unarchive:
-    src: >-
-      https://github.com/prometheus/node_exporter/releases/download/v{{ node_exporter_version }}/node_exporter-{{ node_exporter_version }}.linux-{{ node_exporter_arch_map[ansible_facts['architecture']] }}.tar.gz
+    src: "{{ node_exporter_download_url }}"
     dest: /tmp
     remote_src: true # Faz o download e extração diretamente no host remoto sem passar pelo nó de controle
-    creates: "/tmp/node_exporter-{{ node_exporter_version }}.linux-{{ node_exporter_arch_map[ansible_facts['architecture']] }}/node_exporter" # Evita downloads repetidos (idempotência)
+    # Evita downloads repetidos caso o binário já tenha sido extraído (idempotência)
+    creates: "/tmp/{{ node_exporter_release_name }}/node_exporter"
 
 # Instala o binário compilado em /usr/local/bin com permissão de execução global
 - name: Install node_exporter binary to /usr/local/bin
   ansible.builtin.copy:
-    src: "/tmp/node_exporter-{{ node_exporter_version }}.linux-{{ node_exporter_arch_map[ansible_facts['architecture']] }}/node_exporter"
+    src: "/tmp/{{ node_exporter_release_name }}/node_exporter"
     dest: /usr/local/bin/node_exporter
     owner: root
     group: root
