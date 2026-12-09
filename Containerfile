@@ -1,4 +1,7 @@
-FROM golang:1.27-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
+
+ARG TARGETOS
+ARG TARGETARCH
 
 WORKDIR /src
 
@@ -6,9 +9,10 @@ WORKDIR /src
 COPY go.mod go.sum* ./
 RUN go mod download
 
-# Copia o código e compila o binário otimizado
+# Copia o código e compila o binário otimizado para a arquitetura alvo
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/api ./cmd/api
+RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} \
+    go build -trimpath -ldflags="-s -w" -o /out/api ./cmd/api
 
 # Imagem de execução Distroless sem shell ou gerenciador de pacotes (Ultra segura e leve)
 FROM gcr.io/distroless/static-debian13:nonroot
