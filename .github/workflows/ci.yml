@@ -156,40 +156,7 @@ jobs:
 
       - name: "Diagnostics on Failure"
         if: failure()
-        run: |
-          set +e
-          echo "=== Running Test Containers ==="
-          docker ps -a
-          for container in fedora-app-test debian-app-test fedora-monitor-test; do
-            if docker ps -a --format '{{.Names}}' | grep -q "^${container}$"; then
-              if [[ "$container" == "debian-app-test" ]]; then
-                system_units=(ssh ufw node_exporter)
-              elif [[ "$container" == "fedora-monitor-test" ]]; then
-                system_units=(sshd firewalld)
-              else
-                system_units=(sshd firewalld node_exporter)
-              fi
-
-              if [[ "$container" == "fedora-monitor-test" ]]; then
-                user_units=(prometheus.service grafana.service)
-              else
-                user_units=(api.service caddy.service podman-auto-update.timer)
-              fi
-
-              echo "=== [${container}] System Units Status ==="
-              docker exec "$container" systemctl status "${system_units[@]}" --no-pager
-
-              echo "=== [${container}] Rootless Quadlet User Units Status ==="
-              if docker exec "$container" id appuser >/dev/null 2>&1; then
-                uid="$(docker exec "$container" id -u appuser)"
-                docker exec -u appuser \
-                  -e "XDG_RUNTIME_DIR=/run/user/${uid}" \
-                  -e "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${uid}/bus" \
-                  "$container" systemctl --user status "${user_units[@]}" --no-pager
-                docker exec -u appuser "$container" podman ps -a
-              fi
-            fi
-          done
+        run: bash ansible/molecule/diagnostics.sh
 
       - name: "Destroy Ephemeral Test Containers"
         if: always()
